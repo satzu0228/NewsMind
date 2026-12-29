@@ -8,6 +8,7 @@
 
 import { NewsItem, NewsListResponse, FavoriteItem, FavoriteListResponse } from '../models/NewsModel'
 import { fetchNewsList, fetchCategories, fetchFavorites, removeFavorite, logoutUser } from '../api/NewsApi'
+import { PagedDataSource } from '../models/PagedDataSource'
 import { NewsCard } from '../components/NewsCard'
 import { CategoryTab } from '../components/CategoryTab'
 import { SearchBar } from '../components/SearchBar'
@@ -98,7 +99,8 @@ struct MainPage {
 
 @Component
 struct HomeContent {
-  @State newsList: NewsItem[] = []
+  private newsList: PagedDataSource<NewsItem> = new PagedDataSource<NewsItem>()
+  @State loadedCount: number = 0
   @State categories: string[] = []
   @State selectedCategory: string = ''
   @State searchKeyword: string = ''
@@ -115,8 +117,8 @@ struct HomeContent {
   }
 
   private totalText(): string {
-    if (this.isSearchMode && this.totalCount > this.newsList.length) {
-      return `${this.newsList.length}+ 篇`
+    if (this.isSearchMode && this.totalCount > this.loadedCount) {
+      return `${this.loadedCount}+ 篇`
     }
     return `${this.totalCount} 篇`
   }
@@ -126,7 +128,7 @@ struct HomeContent {
     if (isRefresh) {
       this.isRefreshing = true
       this.currentPage = 1
-      this.newsList = []
+      this.loadedCount = this.newsList.update([], true)
       this.totalCount = 0
     } else {
       this.isLoading = true
@@ -138,11 +140,7 @@ struct HomeContent {
         this.selectedCategory || undefined,
         this.searchKeyword || undefined
       )
-      if (isRefresh || this.currentPage === 1) {
-        this.newsList = response.items
-      } else {
-        this.newsList = this.newsList.concat(response.items)
-      }
+      this.loadedCount = this.newsList.update(response.items, isRefresh || this.currentPage === 1)
       this.totalCount = response.total
     } catch (err) {
       this.hasError = true
@@ -209,9 +207,9 @@ struct HomeContent {
       }
 
       // 内容区域
-      if (this.hasError && this.newsList.length === 0) {
+      if (this.hasError && this.loadedCount === 0) {
         ErrorView({ message: '新闻加载失败，请检查网络', onRetry: () => this.loadNewsList(true) })
-      } else if (!this.isLoading && this.newsList.length === 0 && !this.isRefreshing) {
+      } else if (!this.isLoading && this.loadedCount === 0 && !this.isRefreshing) {
         EmptyView({
           icon: '📰',
           title: this.isSearchMode ? '未找到相关新闻' : '暂无新闻数据',
@@ -220,7 +218,7 @@ struct HomeContent {
       } else {
         Refresh({ refreshing: $$this.isRefreshing }) {
           List() {
-            ForEach(this.newsList, (news: NewsItem, index: number) => {
+            LazyForEach(this.newsList, (news: NewsItem, index: number) => {
               ListItem() {
                 NewsCard({
                   news: news,
@@ -233,13 +231,13 @@ struct HomeContent {
                 })
               }
               .margin({ left: 16, right: 16, top: index === 0 ? 8 : 0, bottom: 8 })
-            })
+            }, (_item: NewsItem, index: number) => this.newsList.key(index))
 
             if (this.isLoading) {
               ListItem() { LoadingView({ message: '加载更多...' }) }
             }
 
-            if (this.newsList.length >= this.totalCount && this.newsList.length > 0) {
+            if (this.loadedCount >= this.totalCount && this.loadedCount > 0) {
               ListItem() {
                 Text('— 已经到底了 —')
                   .fontSize(12)
@@ -253,7 +251,7 @@ struct HomeContent {
           .width('100%')
           .scrollBar(BarState.Off)
           .onReachEnd(() => {
-            if (this.newsList.length < this.totalCount) {
+            if (this.loadedCount < this.totalCount) {
               this.currentPage++
               this.loadNewsList(false)
             }
