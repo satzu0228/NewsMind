@@ -5,6 +5,7 @@
 
 import { HistoryItem, HistoryListResponse, NewsItem } from '../models/NewsModel'
 import { fetchHistory, fetchCategories } from '../api/NewsApi'
+import { PagedDataSource } from '../models/PagedDataSource'
 import { NewsCard } from '../components/NewsCard'
 import { CategoryTab } from '../components/CategoryTab'
 import { SearchBar } from '../components/SearchBar'
@@ -17,7 +18,8 @@ import router from '@ohos.router'
 @Entry
 @Component
 export struct HistoryPage {
-  @State historyList: HistoryItem[] = []
+  private historyList: PagedDataSource<HistoryItem> = new PagedDataSource<HistoryItem>()
+  @State loadedCount: number = 0
   @State categories: string[] = []
   @State selectedCategory: string = ''
   @State searchKeyword: string = ''
@@ -58,11 +60,7 @@ export struct HistoryPage {
         this.selectedCategory || undefined,
         this.searchKeyword || undefined
       )
-      if (isRefresh || this.currentPage === 1) {
-        this.historyList = response.items
-      } else {
-        this.historyList = this.historyList.concat(response.items)
-      }
+      this.loadedCount = this.historyList.update(response.items, isRefresh || this.currentPage === 1)
       this.totalCount = response.total
     } catch (err) {
       this.hasError = true
@@ -142,9 +140,9 @@ export struct HistoryPage {
       }
 
       // 内容区域
-      if (this.hasError && this.historyList.length === 0) {
+      if (this.hasError && this.loadedCount === 0) {
         ErrorView({ message: '历史加载失败', onRetry: () => this.loadHistory(true) })
-      } else if (!this.isLoading && this.historyList.length === 0 && !this.isRefreshing) {
+      } else if (!this.isLoading && this.loadedCount === 0 && !this.isRefreshing) {
         EmptyView({
           icon: '🕐',
           title: this.isSearchMode ? '未找到匹配的历史' : '暂无浏览记录',
@@ -153,7 +151,7 @@ export struct HistoryPage {
       } else {
         Refresh({ refreshing: $$this.isRefreshing }) {
           List() {
-            ForEach(this.historyList, (item: HistoryItem, index: number) => {
+            LazyForEach(this.historyList, (item: HistoryItem, index: number) => {
               ListItem() {
                 Stack({ alignContent: Alignment.TopEnd }) {
                   NewsCard({
@@ -171,13 +169,13 @@ export struct HistoryPage {
                 }
               }
               .margin({ left: 16, right: 16, top: index === 0 ? 8 : 0, bottom: 8 })
-            })
+            }, (_item: HistoryItem, index: number) => this.historyList.key(index))
 
             if (this.isLoading) {
               ListItem() { LoadingView({ message: '加载更多...' }) }
             }
 
-            if (this.historyList.length >= this.totalCount && this.historyList.length > 0) {
+            if (this.loadedCount >= this.totalCount && this.loadedCount > 0) {
               ListItem() {
                 Text('— 已经到底了 —')
                   .fontSize(12)
@@ -191,7 +189,7 @@ export struct HistoryPage {
           .width('100%')
           .scrollBar(BarState.Off)
           .onReachEnd(() => {
-            if (this.historyList.length < this.totalCount) {
+            if (this.loadedCount < this.totalCount) {
               this.currentPage++
               this.loadHistory(false)
             }
